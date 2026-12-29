@@ -1,0 +1,43 @@
+name: Antigravity reset notifier
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_latest:
+        description: 测试推送最新一条记录
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notify-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 推送重置通知
+        id: notify
+        env:
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+        run: python3 notifier.py ${{ inputs.test_latest && '--test-latest' || '' }}
+      - name: 保存已处理记录
+        if: ${{ !cancelled() && !inputs.test_latest && steps.notify.outcome != 'skipped' }}
+        run: |
+          if [ -z "$(git status --porcelain -- state.json)" ]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add state.json
+          git commit -m 'Update reset notification state'
+          git push
